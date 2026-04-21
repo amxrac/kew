@@ -11,6 +11,7 @@ import (
 	"github.com/qatalystlimited/queue-engine/internal/cache"
 	"github.com/qatalystlimited/queue-engine/internal/config"
 	"github.com/qatalystlimited/queue-engine/internal/db"
+	"github.com/qatalystlimited/queue-engine/internal/job"
 )
 
 type Queue struct {
@@ -50,3 +51,49 @@ func New(cfg config.Config) *Queue {
 		registry: make(map[string]func(context.Context, string) error),
 	}
 }
+
+// safely associates a handler function with a named job type
+func (q *Queue) Register(jobType string, handler func(ctx context.Context, payload string) error) {
+	q.mu.Lock()
+	q.registry[jobType] = handler
+	q.mu.Unlock()
+}
+
+// connects to pgsql db & redis
+func (q *Queue) Connect(ctx context.Context) error {
+	pgDB, err := q.ConnectDB(q.cfg.DSN)
+	if err != nil {
+		return fmt.Errorf("queng: postgres connection error: %w", err)
+	}
+	q.db = pgDB
+	if err := q.db.Migrate(&job.Job{}); err != nil {
+		return fmt.Errorf("queng: migration error: %w", err)
+	}
+
+	redisClient, err := cache.NewRedisClient(ctx, q.cfg.RedisAddr, q.cfg.RedisPassword)
+	if err != nil {
+		return fmt.Errorf("queng: redis connection error: %w", err)
+	}
+	q.redisClient = redisClient
+	return nil
+}
+
+func (q *Queue) Close() error {
+	if q.db != nil {
+		if err := q.db.CloseDB(); err != nil {
+			return fmt.Errorf("queng: close db error: %w", err)
+
+		}
+	}
+	if q.redisClient != nil {
+		if err := q.redisClient.CloseRedis(); err != nil {
+			return fmt.Errorf("queng: close redis error: %w", err)
+
+		}
+	}
+	return nil
+}
+
+// func (q *Queue) Enqueue(ctx context.Context) error {
+
+// }
