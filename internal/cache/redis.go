@@ -31,3 +31,11 @@ func NewRedisClient(ctx context.Context, addr string, password string) (*RedisCl
 func (r *RedisClient) CloseRedis() error {
 	return r.client.Close()
 }
+
+func (r *RedisClient) EnqueueJob(ctx context.Context, queueName string, priority int, jobID string) error {
+	return r.client.ZAdd(
+		ctx, queueName, redis.Z{
+			Score:  float64(priority),
+			Member: jobID,
+		}).Err()
+}

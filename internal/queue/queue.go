@@ -94,6 +94,41 @@ func (q *Queue) Close() error {
 	return nil
 }
 
+// blocks until the provided context is cancelled, then performs graceful shutdown returning any accumulated errors. if there are multiple failures, only the first is returned
+func (q *Queue) Start(ctx context.Context) error {
+	var wg sync.WaitGroup
+	errCh := make(chan error, 3)
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		q.runWorkerPool(ctx, q.cfg.Workers)
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		//
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		//
+	}()
+
+	<-ctx.Done()
+	wg.Done()
+
+	// return the first error, if any exists
+	close(errCh)
+	for e := range errCh {
+		return e
+	}
+
+	return nil
+}
+
 // func (q *Queue) Enqueue(ctx context.Context) error {
 
 // }
