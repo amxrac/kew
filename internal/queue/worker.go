@@ -23,4 +23,21 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {}
 func (q *Queue) runScheduler(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			jobs, err := q.db.FetchRunnableJobs(ctx)
+			if err != nil {
+				q.cfg.Logger.Printf("queng: scheduler: fetch scheduled jobs: %v", err)
+				continue
+			}
+			
+			for _, j := jobs {
+				
+			}
+		}
+	}
 }

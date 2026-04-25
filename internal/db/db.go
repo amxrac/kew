@@ -1,8 +1,11 @@
 package db
 
 import (
+	"context"
 	"fmt"
+	"time"
 
+	"github.com/qatalystlimited/queue-engine/internal/job"
 	"gorm.io/gorm"
 )
 
@@ -27,4 +30,12 @@ func (db *DB) CloseDB() error {
 		return fmt.Errorf("db close error: %w", err)
 	}
 	return sqlDB.Close()
+}
+
+func (db *DB) FetchRunnableJobs(ctx context.Context) ([]job.Job, error) {
+	var jobs []job.Job
+	err := db.conn.WithContext(ctx).
+		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed"}, time.Now()).
+		Find(&jobs).Error
+	return jobs, err
 }
