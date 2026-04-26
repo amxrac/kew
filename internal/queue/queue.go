@@ -108,7 +108,7 @@ func (q *Queue) Start(ctx context.Context) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		//
+		q.runScheduler(ctx)
 	}()
 
 	wg.Add(1)

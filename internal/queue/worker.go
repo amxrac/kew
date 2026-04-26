@@ -31,12 +31,16 @@ func (q *Queue) runScheduler(ctx context.Context) {
 		case <-ticker.C:
 			jobs, err := q.db.FetchRunnableJobs(ctx)
 			if err != nil {
-				q.cfg.Logger.Printf("queng: scheduler: fetch scheduled jobs: %v", err)
+				q.cfg.Logger.Printf("queng: scheduler db error: %v", err)
 				continue
 			}
-			
-			for _, j := jobs {
-				
+
+			for _, j := range jobs {
+				err := q.redisClient.EnqueueJob(ctx, q.cfg.QueueName, j.Priority, j.ID)
+				if err != nil {
+					q.cfg.Logger.Printf("queng: scheduler redis error: job ID %s: %v", j.ID, err)
+
+				}
 			}
 		}
 	}
