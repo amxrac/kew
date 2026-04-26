@@ -78,6 +78,7 @@ func (q *Queue) Connect(ctx context.Context) error {
 	return nil
 }
 
+// disconnects from pgsql db & redis
 func (q *Queue) Close() error {
 	if q.db != nil {
 		if err := q.db.CloseDB(); err != nil {

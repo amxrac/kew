@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -18,8 +19,36 @@ func (q *Queue) runWorkerPool(ctx context.Context, workers int) {
 	wg.Wait()
 }
 
-func (q *Queue) runWorker(ctx context.Context, workerID int) {}
+// runs the handler for a registered job type
+func (q *Queue) execute(ctx context.Context, jobType, payload string, timeout time.Duration) (err error) {
+	defer func() {
+		r := recover()
+		if r != nil {
+			err = fmt.Errorf("handler panicked during execution: %v", r)
+		}
+	}()
 
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	q.mu.RLock()
+	handler, ok := q.registry[jobType]
+	q.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("invalid job type: %s", jobType)
+	}
+
+	return handler(ctx, payload)
+}
+
+func (q *Queue) runWorker(ctx context.Context, workerID int) {
+
+}
+
+// enqueues pending jobs every 5 seconds
 func (q *Queue) runScheduler(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
