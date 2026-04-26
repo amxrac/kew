@@ -68,7 +68,6 @@ func (q *Queue) runScheduler(ctx context.Context) {
 				err := q.redisClient.EnqueueJob(ctx, q.cfg.QueueName, j.Priority, j.ID)
 				if err != nil {
 					q.cfg.Logger.Printf("queng: scheduler redis error: job ID %s: %v", j.ID, err)
-
 				}
 			}
 		}

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/qatalystlimited/queue-engine/internal/config"
 	"github.com/qatalystlimited/queue-engine/internal/job"
 	"gorm.io/gorm"
 )
@@ -38,4 +40,26 @@ func (db *DB) FetchRunnableJobs(ctx context.Context) ([]job.Job, error) {
 		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed"}, time.Now()).
 		Find(&jobs).Error
 	return jobs, err
+}
+
+func (db *DB) InsertJob(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
+	j := job.Job{
+		ID:          uuid.New().String(),
+		Status:      job.StatusPending,
+		JobType:     jobType,
+		Payload:     payload,
+		Priority:    opts.Priority,
+		MaxRetries:  opts.MaxRetries,
+		ScheduledAt: opts.ScheduledAt,
+	}
+
+	if j.ScheduledAt != nil {
+		j.Status = job.StatusScheduled
+	}
+
+	err := db.conn.WithContext(ctx).Create(&j).Error
+	if err != nil {
+		return "", fmt.Errorf("queng: insert job error: %w", err)
+	}
+	return j.ID, nil
 }

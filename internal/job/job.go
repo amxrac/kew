@@ -10,18 +10,21 @@ type Status string
 
 const (
 	StatusPending    Status = "pending"
+	StatusScheduled  Status = "scheduled"
 	StatusProcessing Status = "processing"
 	StatusCompleted  Status = "completed"
 	StatusFailed     Status = "failed"
+	StatusCancelled  Status = "cancelled"
+	StatusDead       Status = "dead"
 )
 
 type Job struct {
-	ID           string         `json:"id"           gorm:"primaryKey"`
-	QueueName    string         `json:"queue_name" gorm:"index;default:qeng:default"`
+	ID string `json:"id"           gorm:"primaryKey"`
+	// QueueName    string         `json:"queue_name" gorm:"index;default:qeng:default"`
 	Status       Status         `json:"status"       gorm:"index:idx_status_scheduled;default:pending"`
 	JobType      string         `json:"job_type"     gorm:"index"`
 	Priority     int            `json:"priority"     gorm:"index;default:0"`
-	Payload      []byte         `json:"payload"`
+	Payload      string         `json:"payload"`
 	RetryCount   int            `json:"retry_count"`
 	MaxRetries   int            `json:"max_retries"`
 	ErrorMessage *string        `json:"error_message"`

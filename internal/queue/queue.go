@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -130,6 +131,18 @@ func (q *Queue) Start(ctx context.Context) error {
 	return nil
 }
 
-// func (q *Queue) Enqueue(ctx context.Context) error {
+func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
+	jID, err := q.db.InsertJob(ctx, jobType, payload, opts)
+	if err != nil {
+		return "", fmt.Errorf("queng: db insert error: %w", err)
+	}
 
-// }
+	if opts.ScheduledAt == nil || opts.ScheduledAt.Before(time.Now()) {
+		err := q.redisClient.EnqueueJob(ctx, q.cfg.QueueName, opts.Priority, jID)
+		if err != nil {
+			return "", fmt.Errorf("queng: enqueue redis error: %w", err)
+		}
+	}
+
+	return jID, nil
+}
