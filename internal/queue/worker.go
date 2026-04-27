@@ -2,9 +2,12 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/qatalystlimited/queue-engine/internal/db"
 )
 
 func (q *Queue) runWorkerPool(ctx context.Context, workers int) {
@@ -45,7 +48,7 @@ func (q *Queue) execute(ctx context.Context, jobType, payload string, timeout ti
 }
 
 func (q *Queue) runWorker(ctx context.Context, workerID int) {
-
+	
 }
 
 // enqueues pending jobs every 5 seconds

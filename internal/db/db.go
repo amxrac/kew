@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 type DB struct {
 	conn *gorm.DB
 }
+
+var ErrJobNotFound = errors.New("job not found")
 
 func NewDB(conn *gorm.DB) *DB {
 	return &DB{conn: conn}
@@ -62,4 +65,34 @@ func (db *DB) InsertJob(ctx context.Context, jobType, payload string, opts confi
 		return "", fmt.Errorf("queng: insert job error: %w", err)
 	}
 	return j.ID, nil
+}
+
+func (db *DB) GetJobByID(ctx context.Context, jobID string) (*job.Job, error) {
+	var j job.Job
+
+	err := db.conn.WithContext(ctx).First(&j, "id = ?", jobID).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrJobNotFound
+		}
+		return nil, err
+	}
+	return &j, nil
+}
+
+func (db *DB) ClaimJob(ctx context.Context, jobID string, workerID int) (bool, error) {
+	now := time.Now()
+
+	tx := db.conn.WithContext(ctx).Where("id = ? AND status IN ?", jobID, []string{"scheduled", "failed"}).Updates(map[string]any{
+		"status":    job.StatusProcessing,
+		"locked_at": now,
+		"locked_by": fmt.Sprintf("worker-%d", workerID),
+	})
+	if tx.Error != nil {
+		return false, tx.Error
+	}
+	if tx.RowsAffected == 0 {
+		return false, nil
+	}
+	return true, nil
 }
