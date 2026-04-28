@@ -48,7 +48,59 @@ func (q *Queue) execute(ctx context.Context, jobType, payload string, timeout ti
 }
 
 func (q *Queue) runWorker(ctx context.Context, workerID int) {
-	
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+
+		jobID, err := q.redisClient.DequeueJob(ctx, 2*time.Second, q.cfg.QueueName)
+		if err != nil {
+			if err.Error() == "no jobs available" {
+				continue
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			q.cfg.Logger.Printf("queng: worker %d: redis error: %v", workerID, err)
+			continue
+		}
+
+		j, err := q.db.GetJobByID(ctx, jobID)
+		if err != nil {
+			if errors.Is(err, db.ErrJobNotFound) {
+				q.cfg.Logger.Printf("queng: worker %d: job %s not found", workerID, jobID)
+				continue
+			}
+			q.cfg.Logger.Printf("db error: %v", err)
+			return
+		}
+
+		claimedJob, err := q.db.ClaimJob(ctx, jobID, workerID)
+		if err != nil {
+			q.cfg.Logger.Printf("queng: worker %d: claim job %s: %v", workerID, jobID, err)
+			continue
+		}
+		if !claimedJob {
+			continue
+		}
+
+		executeErr := q.execute(ctx, j.JobType, j.Payload, 30*time.Second)
+
+		if executeErr != nil {
+			if j.RetryCount < j.MaxRetries {
+				delay := time.Duration(math.Pow(2, float64(j.RetryCount))) * time.Second
+				nextRetryAt := time.Now().Add(delay)
+s
+			ok, err := q.db.MarkJobFailed(ctx, j.ID, workerID, j.RetryCount + 1, nextRetryAt, executeErr.Error())
+			if err != nil {
+				q.cfg.Logger.Printf("queng: worker %d: mark failed error %s: %v", workerID, j.ID, err)
+			}
+			if !ok {
+				q.cfg.Logger.Printf("queng: worker %d: job %s was locked by another worker, skipping retry update", workerID, j.ID)
+			}
+		}
+
+	}
 }
 
 // enqueues pending jobs every 5 seconds

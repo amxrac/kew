@@ -96,3 +96,18 @@ func (db *DB) ClaimJob(ctx context.Context, jobID string, workerID int) (bool, e
 	}
 	return true, nil
 }
+
+func (db *DB) MarkJobFailed(ctx context.Context, jobID, workerID int, retryCount int, nextRetryAt time.Time, err string) (bool, error) {
+	res := db.conn.WithContext(ctx).Where("id = ? AND locked_by = ?", jobID, fmt.Sprintf("worker-%d", workerID)).Model(&job.Job{}).Updates(map[string]any{
+		"status":        job.StatusFailed,
+		"retry_count":   retryCount,
+		"scheduled_at":  nextRetryAt,
+		"error_message": err,
+		"locked_at":     nil,
+		"locked_by":     nil,
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
+}
