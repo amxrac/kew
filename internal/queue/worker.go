@@ -140,7 +140,7 @@ func (q *Queue) runScheduler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			jobs, err := q.db.FetchRunnableJobs(ctx)
+			jobs, err := q.db.GetRunnableJobs(ctx)
 			if err != nil {
 				q.cfg.Logger.Printf("queng: scheduler db error: %v", err)
 				continue
@@ -150,6 +150,32 @@ func (q *Queue) runScheduler(ctx context.Context) {
 				err := q.redisClient.EnqueueJob(ctx, q.cfg.QueueName, j.Priority, j.ID)
 				if err != nil {
 					q.cfg.Logger.Printf("queng: scheduler redis error: job ID %s: %v", j.ID, err)
+				}
+			}
+		}
+	}
+}
+
+func (q *Queue) runStaleReaper(ctx context.Context) {
+	ticker := time.NewTicker(1 * time.Minute)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cutoffTime := time.Now().Add(-q.cfg.JobTimeout)
+			jobs, err := q.db.GetStaleJobs(ctx, cutoffTime)
+			if err != nil {
+				q.cfg.Logger.Printf("qeng: stale reaper error: fetch stale jobs: %v", err)
+				continue
+			}
+
+			for _, j := range jobs {
+				err := q.db.ResetStaleJobs(ctx, j.ID)
+				if err != nil {
+					q.cfg.Logger.Printf("queng: stale reaper error: reset stale job %s: %v", j.ID, err)
 				}
 			}
 		}

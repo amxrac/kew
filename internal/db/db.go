@@ -37,10 +37,10 @@ func (db *DB) CloseDB() error {
 	return sqlDB.Close()
 }
 
-func (db *DB) FetchRunnableJobs(ctx context.Context) ([]job.Job, error) {
+func (db *DB) GetRunnableJobs(ctx context.Context) ([]job.Job, error) {
 	var jobs []job.Job
 	err := db.conn.WithContext(ctx).
-		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed"}, time.Now()).
+		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed", "pending"}, time.Now()).
 		Find(&jobs).Error
 	return jobs, err
 }
@@ -136,4 +136,24 @@ func (db *DB) MarkJobCompleted(ctx context.Context, jobID string, workerID int, 
 	}
 
 	return res.RowsAffected > 0, nil
+}
+
+func (db *DB) GetStaleJobs(ctx context.Context, cutoffTime time.Time) ([]job.Job, error) {
+	var jobs []job.Job
+
+	res := db.conn.WithContext(ctx).Where("status = ? AND locked_at <= ?", job.StatusProcessing, cutoffTime).Find(&jobs)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	return jobs, nil
+}
+
+func (db *DB) ResetStaleJobs(ctx context.Context, jobID string) error {
+	return db.conn.WithContext(ctx).Model(&job.Job{}).
+		Where("id = ?", jobID).
+		Updates(map[string]any{
+			"status":    job.StatusFailed,
+			"locked_at": nil,
+			"locked_by": nil,
+		}).Error
 }
