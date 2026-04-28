@@ -97,17 +97,43 @@ func (db *DB) ClaimJob(ctx context.Context, jobID string, workerID int) (bool, e
 	return true, nil
 }
 
-func (db *DB) MarkJobFailed(ctx context.Context, jobID, workerID int, retryCount int, nextRetryAt time.Time, err string) (bool, error) {
+func (db *DB) MarkJobFailed(ctx context.Context, jobID string, workerID int, nextRetryAt time.Time) (bool, error) {
 	res := db.conn.WithContext(ctx).Where("id = ? AND locked_by = ?", jobID, fmt.Sprintf("worker-%d", workerID)).Model(&job.Job{}).Updates(map[string]any{
-		"status":        job.StatusFailed,
-		"retry_count":   retryCount,
-		"scheduled_at":  nextRetryAt,
-		"error_message": err,
-		"locked_at":     nil,
-		"locked_by":     nil,
+		"status":       job.StatusFailed,
+		"retry_count":  gorm.Expr("retry_count + 1"),
+		"scheduled_at": nextRetryAt,
+		"locked_at":    nil,
+		"locked_by":    nil,
 	})
 	if res.Error != nil {
 		return false, res.Error
 	}
+	return res.RowsAffected > 0, nil
+}
+
+func (db *DB) MarkJobDead(ctx context.Context, jobID string, workerID int) (bool, error) {
+	res := db.conn.WithContext(ctx).Where("id = ? AND locked_by = ?", jobID, fmt.Sprintf("worker-%d", workerID)).Model(&job.Job{}).Updates(map[string]any{
+		"status":    job.StatusDead,
+		"locked_at": nil,
+		"locked_by": nil,
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+
+	return res.RowsAffected > 0, nil
+}
+
+func (db *DB) MarkJobCompleted(ctx context.Context, jobID string, workerID int, timeCompleted time.Time) (bool, error) {
+	res := db.conn.WithContext(ctx).Where("id = ? AND locked_by = ?", jobID, fmt.Sprintf("worker-%d", workerID)).Model(&job.Job{}).Updates(map[string]any{
+		"status":       job.StatusCompleted,
+		"completed_at": timeCompleted,
+		"locked_at":    nil,
+		"locked_by":    nil,
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+
 	return res.RowsAffected > 0, nil
 }

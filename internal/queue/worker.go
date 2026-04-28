@@ -4,19 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
 	"github.com/qatalystlimited/queue-engine/internal/db"
 )
 
+// spawns workers goroutines with each calling runWorker in a loop,
+// and waits for them all to exit when ctx is cancelled
 func (q *Queue) runWorkerPool(ctx context.Context, workers int) {
 	var wg sync.WaitGroup
 	for i := 1; i <= workers; i++ {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			// runWorker method
+			q.runWorker(ctx, id)
 		}(i)
 	}
 	wg.Wait()
@@ -47,6 +50,7 @@ func (q *Queue) execute(ctx context.Context, jobType, payload string, timeout ti
 	return handler(ctx, payload)
 }
 
+// main goroutine worker loop
 func (q *Queue) runWorker(ctx context.Context, workerID int) {
 	for {
 		if ctx.Err() != nil {
@@ -90,13 +94,36 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 			if j.RetryCount < j.MaxRetries {
 				delay := time.Duration(math.Pow(2, float64(j.RetryCount))) * time.Second
 				nextRetryAt := time.Now().Add(delay)
-s
-			ok, err := q.db.MarkJobFailed(ctx, j.ID, workerID, j.RetryCount + 1, nextRetryAt, executeErr.Error())
+				ok, err := q.db.MarkJobFailed(ctx, j.ID, workerID, nextRetryAt)
+				if err != nil {
+					q.cfg.Logger.Printf("queng: worker %d: mark job failed error %s: %v", workerID, j.ID, err)
+					continue
+				}
+				if !ok {
+					q.cfg.Logger.Printf("queng: worker %d: job %s was locked by another worker, skipping retry update", workerID, j.ID)
+					continue
+				}
+			} else {
+				ok, err := q.db.MarkJobDead(ctx, j.ID, workerID)
+				if err != nil {
+					q.cfg.Logger.Printf("queng: worker %d: mark job dead error %s: %v", workerID, j.ID, err)
+					continue
+				}
+				if !ok {
+					q.cfg.Logger.Printf("queng: worker %d: job %s was locked by another worker, skipping dead update", workerID, j.ID)
+					continue
+				}
+			}
+		} else {
+			timeCompleted := time.Now()
+			ok, err := q.db.MarkJobCompleted(ctx, j.ID, workerID, timeCompleted)
 			if err != nil {
-				q.cfg.Logger.Printf("queng: worker %d: mark failed error %s: %v", workerID, j.ID, err)
+				q.cfg.Logger.Printf("queng: worker %d: mark job completed error %s: %v", workerID, j.ID, err)
+				continue
 			}
 			if !ok {
-				q.cfg.Logger.Printf("queng: worker %d: job %s was locked by another worker, skipping retry update", workerID, j.ID)
+				q.cfg.Logger.Printf("queng: worker %d: job %s was locked by another worker, skipping completion update", workerID, j.ID)
+				continue
 			}
 		}
 
