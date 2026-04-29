@@ -96,10 +96,9 @@ func (q *Queue) Close() error {
 	return nil
 }
 
-// blocks until the provided context is cancelled, then performs graceful shutdown returning any accumulated errors. if there are multiple failures, only the first is returned
+// blocks until the provided context is cancelled, then shuts down
 func (q *Queue) Start(ctx context.Context) error {
 	var wg sync.WaitGroup
-	errCh := make(chan error, 3)
 
 	wg.Add(1)
 	go func() {
@@ -116,21 +115,48 @@ func (q *Queue) Start(ctx context.Context) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		//
+		q.runStaleReaper(ctx)
 	}()
 
 	<-ctx.Done()
-	wg.Done()
-
-	// return the first error, if any exists
-	close(errCh)
-	for e := range errCh {
-		return e
-	}
+	wg.Wait()
 
 	return nil
 }
 
+// returns a job by its id
+func (q *Queue) InspectJob(ctx context.Context, jobID string) (*job.Job, error) {
+	j, err := q.db.GetJobByID(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	return j, nil
+}
+
+// returns dead jobs that have exhausted all their retries
+func (q *Queue) DeadJobs(ctx context.Context) ([]job.Job, error) {
+	jobs, err := q.db.GetDeadJobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// cancels a job by changing its status to cancelled
+func (q *Queue) CancelJob(ctx context.Context, jobID string) error {
+	ok, err := q.db.MarkJobCancelled(ctx, jobID)
+	if err != nil {
+		return fmt.Errorf("queng: cancel job error %s: %w", jobID, err)
+
+	}
+	if !ok {
+		return fmt.Errorf("queng: cancel job error: job %s not found or already terminal", jobID)
+	}
+	return q.redisClient.ZRem(ctx, q.cfg.QueueName, jobID)
+
+}
+
+// adds a new job the the db & redis queue
 func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
 	jobID, err := q.db.InsertJob(ctx, jobType, payload, opts)
 	if err != nil {

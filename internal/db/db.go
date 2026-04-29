@@ -41,7 +41,7 @@ func (db *DB) GetRunnableJobs(ctx context.Context) ([]job.Job, error) {
 	var jobs []job.Job
 	err := db.conn.WithContext(ctx).
 		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed", "pending"}, time.Now()).
-		Find(&jobs).Error
+		Find(&jobs).Limit(100).Error
 	return jobs, err
 }
 
@@ -83,7 +83,11 @@ func (db *DB) GetJobByID(ctx context.Context, jobID string) (*job.Job, error) {
 func (db *DB) ClaimJob(ctx context.Context, jobID string, workerID int) (bool, error) {
 	now := time.Now()
 
-	tx := db.conn.WithContext(ctx).Where("id = ? AND status IN ?", jobID, []string{"scheduled", "failed"}).Updates(map[string]any{
+	tx := db.conn.WithContext(ctx).Where("id = ? AND status IN ?", jobID, []string{
+		string(job.StatusScheduled),
+		string(job.StatusFailed),
+		string(job.StatusPending),
+	}).Updates(map[string]any{
 		"status":    job.StatusProcessing,
 		"locked_at": now,
 		"locked_by": fmt.Sprintf("worker-%d", workerID),
@@ -114,6 +118,23 @@ func (db *DB) MarkJobFailed(ctx context.Context, jobID string, workerID int, nex
 func (db *DB) MarkJobDead(ctx context.Context, jobID string, workerID int) (bool, error) {
 	res := db.conn.WithContext(ctx).Where("id = ? AND locked_by = ?", jobID, fmt.Sprintf("worker-%d", workerID)).Model(&job.Job{}).Updates(map[string]any{
 		"status":    job.StatusDead,
+		"locked_at": nil,
+		"locked_by": nil,
+	})
+	if res.Error != nil {
+		return false, res.Error
+	}
+
+	return res.RowsAffected > 0, nil
+}
+
+func (db *DB) MarkJobCancelled(ctx context.Context, jobID string) (bool, error) {
+	res := db.conn.WithContext(ctx).Where("id = ? AND status IN ?", jobID, []string{
+		string(job.StatusPending),
+		string(job.StatusScheduled),
+		string(job.StatusFailed),
+	}).Model(&job.Job{}).Updates(map[string]any{
+		"status":    job.StatusCancelled,
 		"locked_at": nil,
 		"locked_by": nil,
 	})
@@ -156,4 +177,13 @@ func (db *DB) ResetStaleJobs(ctx context.Context, jobID string) error {
 			"locked_at": nil,
 			"locked_by": nil,
 		}).Error
+}
+
+func (db *DB) GetDeadJobs(ctx context.Context) ([]job.Job, error) {
+	var jobs []job.Job
+	err := db.conn.WithContext(ctx).
+		Where("status = ?", job.StatusDead).
+		Limit(100).
+		Find(&jobs).Error
+	return jobs, err
 }

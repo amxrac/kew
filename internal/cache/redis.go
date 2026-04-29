@@ -13,6 +13,8 @@ type RedisClient struct {
 	client *redis.Client
 }
 
+var ErrNoJobs = errors.New("no jobs available")
+
 func NewRedisClient(ctx context.Context, addr string, password string) (*RedisClient, error) {
 	client := redis.NewClient(&redis.Options{
 		Addr:     addr,
@@ -45,7 +47,7 @@ func (r *RedisClient) DequeueJob(ctx context.Context, timeout time.Duration, que
 	result, err := r.client.BZPopMax(ctx, timeout, queueName).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
-			return "", fmt.Errorf("no jobs available")
+			return "", ErrNoJobs
 		}
 		return "", err
 	}
@@ -54,4 +56,8 @@ func (r *RedisClient) DequeueJob(ctx context.Context, timeout time.Duration, que
 		return "", fmt.Errorf("invalid job type in queue")
 	}
 	return jobID, nil
+}
+
+func (r *RedisClient) ZRem(ctx context.Context, queueName, jobID string) error {
+	return r.client.ZRem(ctx, queueName, jobID).Err()
 }

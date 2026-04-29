@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qatalystlimited/queue-engine/internal/cache"
 	"github.com/qatalystlimited/queue-engine/internal/db"
 )
 
@@ -59,7 +60,7 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 
 		jobID, err := q.redisClient.DequeueJob(ctx, 2*time.Second, q.cfg.QueueName)
 		if err != nil {
-			if err.Error() == "no jobs available" {
+			if errors.Is(err, cache.ErrNoJobs) {
 				continue
 			}
 			if ctx.Err() != nil {
@@ -156,6 +157,8 @@ func (q *Queue) runScheduler(ctx context.Context) {
 	}
 }
 
+// ticks every minute and resets jobs stuck in processing state longer than JobTimeout
+// handling workers that crashed mid-job
 func (q *Queue) runStaleReaper(ctx context.Context) {
 	ticker := time.NewTicker(1 * time.Minute)
 	defer ticker.Stop()
