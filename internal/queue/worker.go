@@ -89,7 +89,7 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 			continue
 		}
 
-		executeErr := q.execute(ctx, j.JobType, j.Payload, 30*time.Second)
+		executeErr := q.execute(ctx, j.JobType, j.Payload, *j.Timeout)
 
 		if executeErr != nil {
 			if j.RetryCount < j.MaxRetries {

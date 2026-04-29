@@ -25,6 +25,7 @@ type Job struct {
 	JobType      string         `json:"job_type"     gorm:"index"`
 	Priority     int            `json:"priority"     gorm:"index;default:0"`
 	Payload      string         `json:"payload"`
+	Timeout      *time.Duration `json:"timeout"`
 	RetryCount   int            `json:"retry_count"`
 	MaxRetries   int            `json:"max_retries"`
 	ErrorMessage *string        `json:"error_message"`

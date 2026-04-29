@@ -54,10 +54,16 @@ func (db *DB) InsertJob(ctx context.Context, jobType, payload string, opts confi
 		Priority:    opts.Priority,
 		MaxRetries:  opts.MaxRetries,
 		ScheduledAt: opts.ScheduledAt,
+		Timeout:     opts.Timeout,
 	}
 
 	if j.ScheduledAt != nil {
 		j.Status = job.StatusScheduled
+	}
+
+	if j.Timeout == nil {
+		defaultTimeout := 30 * time.Second
+		j.Timeout = &defaultTimeout
 	}
 
 	err := db.conn.WithContext(ctx).Create(&j).Error
