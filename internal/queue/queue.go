@@ -17,8 +17,6 @@ import (
 
 type Queue struct {
 	cfg         config.Config
-	registry    map[string]func(context.Context, string) error
-	mu          sync.RWMutex // for safe concurrent access of registry
 	db          *db.DB
 	redisClient *cache.RedisClient
 }
@@ -48,16 +46,8 @@ func (q *Queue) ConnectDB(dsn string) (*db.DB, error) {
 // creates a new queue with defaults
 func New(cfg config.Config) *Queue {
 	return &Queue{
-		cfg:      cfg.WithDefaults(),
-		registry: make(map[string]func(context.Context, string) error),
+		cfg: cfg.WithDefaults(),
 	}
-}
-
-// safely associates a handler function with a named job type
-func (q *Queue) Register(jobType string, handler func(ctx context.Context, payload string) error) {
-	q.mu.Lock()
-	q.registry[jobType] = handler
-	q.mu.Unlock()
 }
 
 // connects to pgsql db & redis
@@ -157,8 +147,8 @@ func (q *Queue) CancelJob(ctx context.Context, jobID string) error {
 }
 
 // adds a new job the the db & redis queue
-func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
-	jobID, err := q.db.InsertJob(ctx, jobType, payload, opts)
+func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, CallbackUrl string, opts config.EnqueueOptions) (string, error) {
+	jobID, err := q.db.InsertJob(ctx, jobType, payload, CallbackUrl, opts)
 	if err != nil {
 		return "", fmt.Errorf("queng: db insert error: %w", err)
 	}

@@ -45,12 +45,13 @@ func (db *DB) GetRunnableJobs(ctx context.Context) ([]job.Job, error) {
 	return jobs, err
 }
 
-func (db *DB) InsertJob(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
+func (db *DB) InsertJob(ctx context.Context, jobType, payload string, CallbackUrl string, opts config.EnqueueOptions) (string, error) {
 	j := job.Job{
 		ID:          uuid.New().String(),
 		Status:      job.StatusPending,
 		JobType:     jobType,
 		Payload:     payload,
+		CallbackUrl: CallbackUrl,
 		Priority:    opts.Priority,
 		MaxRetries:  opts.MaxRetries,
 		ScheduledAt: opts.ScheduledAt,

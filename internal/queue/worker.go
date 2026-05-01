@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,28 +29,25 @@ func (q *Queue) runWorkerPool(ctx context.Context, workers int) {
 }
 
 // runs the handler for a registered job type
-func (q *Queue) execute(ctx context.Context, jobType, payload string, timeout time.Duration) (err error) {
-	defer func() {
-		r := recover()
-		if r != nil {
-			err = fmt.Errorf("handler panicked during execution: %v", r)
-		}
-	}()
+func (q *Queue) execute(ctx context.Context, payload, CallbackUrl string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, CallbackUrl, strings.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("queng: execute error: create http request %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("queng: execute error: post to callback %w", err)
 	}
 
-	q.mu.RLock()
-	handler, ok := q.registry[jobType]
-	q.mu.RUnlock()
-	if !ok {
-		return fmt.Errorf("invalid job type: %s", jobType)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("queng: execute error: callback returned %d", resp.StatusCode)
 	}
-
-	return handler(ctx, payload)
+	return nil
 }
 
 // main goroutine worker loop
@@ -89,7 +88,7 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 			continue
 		}
 
-		executeErr := q.execute(ctx, j.JobType, j.Payload, *j.Timeout)
+		executeErr := q.execute(ctx, j.Payload, j.CallbackUrl, *j.Timeout)
 
 		if executeErr != nil {
 			if j.RetryCount < j.MaxRetries {
