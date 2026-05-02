@@ -147,8 +147,8 @@ func (q *Queue) CancelJob(ctx context.Context, jobID string) error {
 }
 
 // adds a new job the the db & redis queue
-func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, CallbackUrl string, opts config.EnqueueOptions) (string, error) {
-	jobID, err := q.db.InsertJob(ctx, jobType, payload, CallbackUrl, opts)
+func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
+	jobID, err := q.db.InsertJob(ctx, jobType, payload, opts)
 	if err != nil {
 		return "", fmt.Errorf("queng: db insert error: %w", err)
 	}

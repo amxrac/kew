@@ -54,6 +54,10 @@ type EnqueueOptions struct {
 	// max time the job handler can run before being cancelled *
 	// default: no timeout
 	Timeout *time.Duration
+
+	// url to notify after the job completes
+	// job result will be POSTed to this endpoint
+	CallbackURL string
 }
 
 func (c Config) WithDefaults() Config {

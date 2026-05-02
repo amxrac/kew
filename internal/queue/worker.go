@@ -29,11 +29,11 @@ func (q *Queue) runWorkerPool(ctx context.Context, workers int) {
 }
 
 // runs the handler for a registered job type
-func (q *Queue) execute(ctx context.Context, payload, CallbackUrl string, timeout time.Duration) error {
+func (q *Queue) execute(ctx context.Context, payload, CallbackURL string, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, CallbackUrl, strings.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, CallbackURL, strings.NewReader(payload))
 	if err != nil {
 		return fmt.Errorf("queng: execute error: create http request %w", err)
 	}
@@ -88,7 +88,7 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 			continue
 		}
 
-		executeErr := q.execute(ctx, j.Payload, j.CallbackUrl, *j.Timeout)
+		executeErr := q.execute(ctx, j.Payload, j.CallbackURL, *j.Timeout)
 
 		if executeErr != nil {
 			if j.RetryCount < j.MaxRetries {
