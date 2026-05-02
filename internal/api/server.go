@@ -2,11 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/qatalystlimited/queue-engine/internal/config"
+	"github.com/qatalystlimited/queue-engine/internal/db"
 	"github.com/qatalystlimited/queue-engine/internal/queue"
 )
 
@@ -17,6 +19,8 @@ type Server struct {
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /jobs", s.handleEnqueue)
+	mux.HandleFunc("GET /jobs/{id}", s.handleInspect)
+
 	return mux
 }
 
@@ -38,6 +42,11 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.JobType == "" {
+		http.Error(w, "job_type is required", http.StatusBadRequest)
 		return
 	}
 
@@ -70,4 +79,19 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	json.NewEncoder(w).Encode(map[string]string{"job_id": jobID})
+}
+
+func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	j, err := s.queue.InspectJob(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, db.ErrJobNotFound) {
+			http.Error(w, "job with id {id} not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(j)
 }
