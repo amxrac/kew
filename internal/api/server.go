@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/qatalystlimited/queue-engine/internal/config"
@@ -20,6 +22,8 @@ func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /jobs", s.handleEnqueue)
 	mux.HandleFunc("GET /jobs/{id}", s.handleInspect)
+	mux.HandleFunc("DELETE /jobs/{id}", s.handleCancel)
+	mux.HandleFunc("GET /jobs/dead", s.handleDead)
 
 	return mux
 }
@@ -86,12 +90,39 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	j, err := s.queue.InspectJob(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, db.ErrJobNotFound) {
-			http.Error(w, "job with id {id} not found", http.StatusNotFound)
+			http.Error(w, fmt.Sprintf("job %s not found", id), http.StatusNotFound)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(j)
+}
+
+func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	err := s.queue.CancelJob(r.Context(), id)
+	if err != nil {
+		if strings.Contains(err.Error(), "not found or already terminal") {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *Server) handleDead(w http.ResponseWriter, r *http.Request) {
+	j, err := s.queue.DeadJobs(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(j)
 }

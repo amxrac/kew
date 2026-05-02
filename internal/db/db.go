@@ -38,10 +38,11 @@ func (db *DB) CloseDB() error {
 }
 
 func (db *DB) GetRunnableJobs(ctx context.Context) ([]job.Job, error) {
-	var jobs []job.Job
+	jobs := make([]job.Job, 0)
 	err := db.conn.WithContext(ctx).
 		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed", "pending"}, time.Now()).
-		Find(&jobs).Limit(100).Error
+		Limit(100).
+		Find(&jobs).Error
 	return jobs, err
 }
 
@@ -187,7 +188,7 @@ func (db *DB) ResetStaleJobs(ctx context.Context, jobID string) error {
 }
 
 func (db *DB) GetDeadJobs(ctx context.Context) ([]job.Job, error) {
-	var jobs []job.Job
+	jobs := make([]job.Job, 0)
 	err := db.conn.WithContext(ctx).
 		Where("status = ?", job.StatusDead).
 		Limit(100).
