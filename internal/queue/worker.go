@@ -1,18 +1,52 @@
 package queue
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/qatalystlimited/queue-engine/internal/cache"
 	"github.com/qatalystlimited/queue-engine/internal/db"
+	"github.com/qatalystlimited/queue-engine/internal/job"
 )
+
+// posts the job payload to the provided callback url & returns an error upon failure
+func (q *Queue) dispatchJob(ctx context.Context, j *job.Job) error {
+	if j.CallbackURL == "" {
+		return fmt.Errorf("job %s has no callback url", j.ID)
+	}
+	body := map[string]any{
+		"job_id": j.ID,
+		"status": j.Status,
+	}
+
+	b, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("queng: callback: marshal body: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, j.CallbackURL, bytes.NewReader(b))
+	if err != nil {
+		return fmt.Errorf("queng: callback error: job %s: %v", j.ID, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	callbackClient := &http.Client{Timeout: 50 * time.Second}
+	resp, err := callbackClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("queng: callback: post: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("queng: callback: job %s: status %d", j.ID, resp.StatusCode)
+	}
+	return nil
+}
 
 // spawns workers goroutines with each calling runWorker in a loop,
 // and waits for them all to exit when ctx is cancelled
@@ -26,28 +60,6 @@ func (q *Queue) runWorkerPool(ctx context.Context, workers int) {
 		}(i)
 	}
 	wg.Wait()
-}
-
-// runs the handler for a registered job type
-func (q *Queue) execute(ctx context.Context, payload, CallbackURL string, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, CallbackURL, strings.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("queng: execute error: create http request %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("queng: execute error: post to callback %w", err)
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("queng: execute error: callback returned %d", resp.StatusCode)
-	}
-	return nil
 }
 
 // main goroutine worker loop
@@ -88,9 +100,11 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 			continue
 		}
 
-		executeErr := q.execute(ctx, j.Payload, j.CallbackURL, *j.Timeout)
+		callbackCtx, cancel := context.WithTimeout(context.Background(), *j.Timeout)
+		callbackErr := q.dispatchJob(callbackCtx, j)
+		cancel()
 
-		if executeErr != nil {
+		if callbackErr != nil {
 			if j.RetryCount < j.MaxRetries {
 				delay := time.Duration(math.Pow(2, float64(j.RetryCount))) * time.Second
 				nextRetryAt := time.Now().Add(delay)

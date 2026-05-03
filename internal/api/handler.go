@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/qatalystlimited/queue-engine/internal/config"
@@ -14,11 +13,13 @@ import (
 	"github.com/qatalystlimited/queue-engine/internal/queue"
 )
 
-type Server struct {
+type Handler struct {
 	queue *queue.Queue
 }
 
-func (s *Server) Routes() http.Handler {
+var ErrJobNotCancellable = errors.New("job not found or already terminal")
+
+func (s *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /jobs", s.handleEnqueue)
 	mux.HandleFunc("GET /jobs/{id}", s.handleInspect)
@@ -28,11 +29,11 @@ func (s *Server) Routes() http.Handler {
 	return mux
 }
 
-func (s *Server) Listen(addr string) error {
+func (s *Handler) Listen(addr string) error {
 	return http.ListenAndServe(addr, s.Routes())
 }
 
-func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
+func (s *Handler) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		JobType        string     `json:"job_type"`
 		Payload        string     `json:"payload"`
@@ -85,7 +86,7 @@ func (s *Server) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"job_id": jobID})
 }
 
-func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
+func (s *Handler) handleInspect(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	j, err := s.queue.InspectJob(r.Context(), id)
 	if err != nil {
@@ -101,11 +102,11 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(j)
 }
 
-func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
+func (s *Handler) handleCancel(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	err := s.queue.CancelJob(r.Context(), id)
 	if err != nil {
-		if strings.Contains(err.Error(), "not found or already terminal") {
+		if errors.Is(err, ErrJobNotCancellable) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -115,7 +116,7 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (s *Server) handleDead(w http.ResponseWriter, r *http.Request) {
+func (s *Handler) handleDead(w http.ResponseWriter, r *http.Request) {
 	j, err := s.queue.DeadJobs(r.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
