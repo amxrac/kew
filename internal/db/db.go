@@ -40,7 +40,7 @@ func (db *DB) CloseDB() error {
 func (db *DB) GetRunnableJobs(ctx context.Context) ([]job.Job, error) {
 	jobs := make([]job.Job, 0)
 	err := db.conn.WithContext(ctx).
-		Where("status IN (?) AND scheduled_at <= ?", []string{"scheduled", "failed", "pending"}, time.Now()).
+		Where("status IN (?) AND (scheduled_at IS NULL OR scheduled_at <= ?)", []string{"scheduled", "failed", "pending"}, time.Now()).
 		Limit(100).
 		Find(&jobs).Error
 	return jobs, err
@@ -91,7 +91,7 @@ func (db *DB) GetJobByID(ctx context.Context, jobID string) (*job.Job, error) {
 func (db *DB) ClaimJob(ctx context.Context, jobID string, workerID int) (bool, error) {
 	now := time.Now()
 
-	tx := db.conn.WithContext(ctx).Where("id = ? AND status IN ?", jobID, []string{
+	tx := db.conn.WithContext(ctx).Model(&job.Job{}).Where("id = ? AND status IN ?", jobID, []string{
 		string(job.StatusScheduled),
 		string(job.StatusFailed),
 		string(job.StatusPending),

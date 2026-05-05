@@ -6,6 +6,7 @@ import (
 )
 
 type Config struct {
+	// postgresql connection string
 	DSN string
 
 	// default: "localhost:6379"

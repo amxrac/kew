@@ -16,14 +16,18 @@ import (
 	"github.com/qatalystlimited/queue-engine/internal/job"
 )
 
+var callbackClient = &http.Client{Timeout: 50 * time.Second}
+
 // posts the job payload to the provided callback url & returns an error upon failure
 func (q *Queue) dispatchJob(ctx context.Context, j *job.Job) error {
 	if j.CallbackURL == "" {
 		return fmt.Errorf("job %s has no callback url", j.ID)
 	}
 	body := map[string]any{
-		"job_id": j.ID,
-		"status": j.Status,
+		"job_id":   j.ID,
+		"status":   job.StatusProcessing,
+		"payload":  j.Payload,
+		"job_type": j.JobType,
 	}
 
 	b, err := json.Marshal(body)
@@ -36,7 +40,6 @@ func (q *Queue) dispatchJob(ctx context.Context, j *job.Job) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	callbackClient := &http.Client{Timeout: 50 * time.Second}
 	resp, err := callbackClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("queng: callback: post: %w", err)
@@ -80,7 +83,7 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 			q.cfg.Logger.Printf("queng: worker %d: redis error: %v", workerID, err)
 			continue
 		}
-
+		q.cfg.Logger.Printf("worker %d: dequeued job %s", workerID, jobID)
 		j, err := q.db.GetJobByID(ctx, jobID)
 		if err != nil {
 			if errors.Is(err, db.ErrJobNotFound) {
@@ -148,7 +151,7 @@ func (q *Queue) runWorker(ctx context.Context, workerID int) {
 func (q *Queue) runScheduler(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
-
+	q.cfg.Logger.Printf("queng: scheduler: running scheduler")
 	for {
 		select {
 		case <-ctx.Done():
@@ -159,7 +162,7 @@ func (q *Queue) runScheduler(ctx context.Context) {
 				q.cfg.Logger.Printf("queng: scheduler db error: %v", err)
 				continue
 			}
-
+			q.cfg.Logger.Printf("queng: scheduler: found %d runnable jobs", len(jobs))
 			for _, j := range jobs {
 				err := q.redisClient.EnqueueJob(ctx, q.cfg.QueueName, j.Priority, j.ID)
 				if err != nil {

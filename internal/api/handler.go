@@ -33,6 +33,10 @@ func (s *Handler) Listen(addr string) error {
 	return http.ListenAndServe(addr, s.Routes())
 }
 
+func NewHandler(q *queue.Queue) *Handler {
+	return &Handler{queue: q}
+}
+
 func (s *Handler) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		JobType        string     `json:"job_type"`
