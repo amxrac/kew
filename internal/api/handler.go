@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,14 +11,25 @@ import (
 
 	"github.com/qatalystlimited/queue-engine/internal/config"
 	"github.com/qatalystlimited/queue-engine/internal/db"
-	"github.com/qatalystlimited/queue-engine/internal/queue"
+	"github.com/qatalystlimited/queue-engine/internal/job"
 )
 
-type Handler struct {
-	queue *queue.Queue
+type Queuer interface {
+	Enqueue(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error)
+	InspectJob(ctx context.Context, id string) (*job.Job, error)
+	CancelJob(ctx context.Context, id string) error
+	DeadJobs(ctx context.Context) ([]job.Job, error)
 }
 
 var ErrJobNotCancellable = errors.New("job not found or already terminal")
+
+type Handler struct {
+	queue Queuer
+}
+
+func NewHandler(q Queuer) *Handler {
+	return &Handler{queue: q}
+}
 
 func (s *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
@@ -25,16 +37,11 @@ func (s *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /jobs/{id}", s.handleInspect)
 	mux.HandleFunc("DELETE /jobs/{id}", s.handleCancel)
 	mux.HandleFunc("GET /jobs/dead", s.handleDead)
-
 	return mux
 }
 
 func (s *Handler) Listen(addr string) error {
 	return http.ListenAndServe(addr, s.Routes())
-}
-
-func NewHandler(q *queue.Queue) *Handler {
-	return &Handler{queue: q}
 }
 
 func (s *Handler) handleEnqueue(w http.ResponseWriter, r *http.Request) {
@@ -47,18 +54,14 @@ func (s *Handler) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 		ScheduledAt    *time.Time `json:"scheduled_at"`
 		MaxRetries     int        `json:"max_retries"`
 	}
-
-	err := json.NewDecoder(r.Body).Decode(&req)
-	if err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-
 	if req.JobType == "" {
 		http.Error(w, "job_type is required", http.StatusBadRequest)
 		return
 	}
-
 	if req.CallbackURL != "" {
 		u, err := url.Parse(req.CallbackURL)
 		if err != nil || u.Scheme == "" || u.Host == "" {
@@ -66,25 +69,21 @@ func (s *Handler) handleEnqueue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
 	opts := config.EnqueueOptions{
 		Priority:    req.Priority,
 		MaxRetries:  req.MaxRetries,
 		ScheduledAt: req.ScheduledAt,
 		CallbackURL: req.CallbackURL,
 	}
-
 	if req.TimeoutSeconds != nil {
 		t := time.Duration(*req.TimeoutSeconds) * time.Second
 		opts.Timeout = &t
 	}
-
 	jobID, err := s.queue.Enqueue(r.Context(), req.JobType, req.Payload, opts)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	json.NewEncoder(w).Encode(map[string]string{"job_id": jobID})
@@ -125,7 +124,6 @@ func (s *Handler) handleDead(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
-
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
