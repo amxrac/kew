@@ -57,6 +57,7 @@ func (db *DB) InsertJob(ctx context.Context, jobType, payload string, opts confi
 		MaxRetries:  opts.MaxRetries,
 		ScheduledAt: opts.ScheduledAt,
 		Timeout:     opts.Timeout,
+		CreatedAt:   time.Now(),
 	}
 
 	if j.ScheduledAt != nil {

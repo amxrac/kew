@@ -19,8 +19,7 @@ const (
 )
 
 type Job struct {
-	ID string `json:"id"           gorm:"primaryKey"`
-	// QueueName    string         `json:"queue_name" gorm:"index;default:qeng:default"`
+	ID           string         `json:"id"           gorm:"primaryKey"`
 	Status       Status         `json:"status"       gorm:"index:idx_status_scheduled;default:pending"`
 	JobType      string         `json:"job_type"     gorm:"index"`
 	Priority     int            `json:"priority"     gorm:"index;default:0"`
