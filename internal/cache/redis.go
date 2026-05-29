@@ -58,6 +58,6 @@ func (r *RedisClient) DequeueJob(ctx context.Context, timeout time.Duration, que
 	return jobID, nil
 }
 
-func (r *RedisClient) ZRem(ctx context.Context, queueName, jobID string) error {
+func (r *RedisClient) RemoveJob(ctx context.Context, queueName, jobID string) error {
 	return r.client.ZRem(ctx, queueName, jobID).Err()
 }

@@ -52,8 +52,8 @@ type EnqueueOptions struct {
 	// the job is enqueued immediately if the time is in the past or nil
 	ScheduledAt *time.Time
 
-	// max time the job handler can run before being cancelled *
-	// default: no timeout
+	// max time the job handler can run before being cancelled
+	// default: 30 seconds
 	Timeout *time.Duration
 
 	// url to notify after the job completes

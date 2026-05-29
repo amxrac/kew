@@ -14,6 +14,7 @@
   - [Inspecting jobs](#inspecting-jobs)
   - [Cancelling jobs](#cancelling-jobs)
   - [Dead jobs](#dead-jobs) 
+  - [Updating Priority](#updating-priority)
   - [Config](#config)
   - [Job lifecycle](#job-lifecycle)
   - [Running tests](#running-tests)
@@ -103,6 +104,37 @@
   Dead jobs are retrieved through the `GET /jobs/dead` endpoint. An array of all dead jobs is returned.
   
   ---
+
+  ## Updating Priority
+  Job priorities are updated through the `PATCH /jobs/{id}/priority` endpoint. Example request:
+  ```json
+  {
+    "priority": 10
+  }
+  ```
+
+  Example 200 response with the updated priority:
+  ```json
+  {
+    "id": "id",
+    "status": "dead",
+    "job_type": " job type",
+    "priority": 10, // updated priority
+    "payload": "sample payload",
+    "callback_url": "https://sample-callback_url",
+    "timeout": 30000000000,
+    "retry_count": 2,
+    "max_retries": 2,
+    "error_message": null,
+    "created_at": "2026-05-10T13:02:53.429459+01:00",
+    "updated_at": "2026-05-10T13:03:14.116994+01:00",
+    "deleted_at": null,
+    "completed_at": null,
+    "scheduled_at": "2026-05-10T13:03:06.897378+01:00",
+    "locked_at": null,
+    "locked_by": ""
+  }
+  ```
   
   ## Config
   

@@ -19,6 +19,7 @@ type Queuer interface {
 	InspectJob(ctx context.Context, id string) (*job.Job, error)
 	CancelJob(ctx context.Context, id string) error
 	DeadJobs(ctx context.Context) ([]job.Job, error)
+	UpdateJobPriority(ctx context.Context, jobID string, priority int) (*job.Job, error)
 }
 
 var ErrJobNotCancellable = errors.New("job not found or already terminal")
@@ -37,6 +38,7 @@ func (s *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /jobs/{id}", s.handleInspect)
 	mux.HandleFunc("DELETE /jobs/{id}", s.handleCancel)
 	mux.HandleFunc("GET /jobs/dead", s.handleDead)
+	mux.HandleFunc("PATCH /jobs/{id}/priority", s.handleUpdatePriority)
 	return mux
 }
 
@@ -122,6 +124,29 @@ func (s *Handler) handleCancel(w http.ResponseWriter, r *http.Request) {
 func (s *Handler) handleDead(w http.ResponseWriter, r *http.Request) {
 	j, err := s.queue.DeadJobs(r.Context())
 	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(j)
+}
+
+func (s *Handler) handleUpdatePriority(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Priority int `json:"priority"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	j, err := s.queue.UpdateJobPriority(r.Context(), id, req.Priority)
+	if err != nil {
+		if errors.Is(err, db.ErrJobNotFound) {
+			http.Error(w, fmt.Sprintf("job %s not found", id), http.StatusNotFound)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

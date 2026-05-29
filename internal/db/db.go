@@ -76,6 +76,15 @@ func (db *DB) InsertJob(ctx context.Context, jobType, payload string, opts confi
 	return j.ID, nil
 }
 
+func (db *DB) UpdateJobPriority(ctx context.Context, jobID string, priority int) (*job.Job, error) {
+	j, err := db.GetJobByID(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	err = db.conn.WithContext(ctx).Model(j).Update("priority", priority).Error
+	return j, nil
+}
+
 func (db *DB) GetJobByID(ctx context.Context, jobID string) (*job.Job, error) {
 	var j job.Job
 

@@ -20,12 +20,16 @@ import (
 // ---------------------------------------------------------------------------
 
 type mockQueue struct {
-	enqueue    func(context.Context, string, string, config.EnqueueOptions) (string, error)
-	inspectJob func(context.Context, string) (*job.Job, error)
-	cancelJob  func(context.Context, string) error
-	deadJobs   func(context.Context) ([]job.Job, error)
+	enqueue           func(context.Context, string, string, config.EnqueueOptions) (string, error)
+	inspectJob        func(context.Context, string) (*job.Job, error)
+	cancelJob         func(context.Context, string) error
+	deadJobs          func(context.Context) ([]job.Job, error)
+	updateJobPriority func(context.Context, string, int) (*job.Job, error)
 }
 
+func (m *mockQueue) UpdateJobPriority(ctx context.Context, id string, priority int) (*job.Job, error) {
+	return m.updateJobPriority(ctx, id, priority)
+}
 func (m *mockQueue) Enqueue(ctx context.Context, jobType, payload string, opts config.EnqueueOptions) (string, error) {
 	return m.enqueue(ctx, jobType, payload, opts)
 }
@@ -418,5 +422,74 @@ func TestHandleDead_ContentTypeJSON(t *testing.T) {
 	ct := rec.Header().Get("Content-Type")
 	if ct != "application/json" {
 		t.Errorf("expected Content-Type application/json, got %s", ct)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// PATCH /jobs/{id}/priority — handleUpdatePriority
+// ---------------------------------------------------------------------------
+
+func TestHandleUpdatePriority_Success(t *testing.T) {
+	q := &mockQueue{
+		updateJobPriority: func(_ context.Context, id string, priority int) (*job.Job, error) {
+			return &job.Job{ID: id, Priority: priority}, nil
+		},
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/jobs/abc/priority",
+		strings.NewReader(`{"priority":10}`))
+	rec := httptest.NewRecorder()
+	newTestHandler(q).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var got job.Job
+	json.NewDecoder(rec.Body).Decode(&got)
+	if got.Priority != 10 {
+		t.Errorf("expected priority 10, got %d", got.Priority)
+	}
+}
+
+func TestHandleUpdatePriority_NotFound(t *testing.T) {
+	q := &mockQueue{
+		updateJobPriority: func(_ context.Context, _ string, _ int) (*job.Job, error) {
+			return nil, db.ErrJobNotFound
+		},
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/jobs/abc/priority",
+		strings.NewReader(`{"priority":10}`))
+	rec := httptest.NewRecorder()
+	newTestHandler(q).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expected 404, got %d", rec.Code)
+	}
+}
+
+func TestHandleUpdatePriority_InvalidBody(t *testing.T) {
+	q := &mockQueue{}
+	req := httptest.NewRequest(http.MethodPatch, "/jobs/abc/priority",
+		strings.NewReader(`not json`))
+	rec := httptest.NewRecorder()
+	newTestHandler(q).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("expected 400, got %d", rec.Code)
+	}
+}
+
+func TestHandleUpdatePriority_InternalError(t *testing.T) {
+	q := &mockQueue{
+		updateJobPriority: func(_ context.Context, _ string, _ int) (*job.Job, error) {
+			return nil, errors.New("db error")
+		},
+	}
+	req := httptest.NewRequest(http.MethodPatch, "/jobs/abc/priority",
+		strings.NewReader(`{"priority":10}`))
+	rec := httptest.NewRecorder()
+	newTestHandler(q).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("expected 500, got %d", rec.Code)
 	}
 }

@@ -142,7 +142,7 @@ func (q *Queue) CancelJob(ctx context.Context, jobID string) error {
 	if !ok {
 		return fmt.Errorf("queng: cancel job error: job %s not found or already terminal", jobID)
 	}
-	return q.redisClient.ZRem(ctx, q.cfg.QueueName, jobID)
+	return q.redisClient.RemoveJob(ctx, q.cfg.QueueName, jobID)
 
 }
 
@@ -162,4 +162,16 @@ func (q *Queue) Enqueue(ctx context.Context, jobType, payload string, opts confi
 	}
 
 	return jobID, nil
+}
+
+func (q *Queue) UpdateJobPriority(ctx context.Context, jobID string, priority int) (*job.Job, error) {
+	j, err := q.db.UpdateJobPriority(ctx, jobID, priority)
+	if err != nil {
+		return nil, err
+	}
+	err = q.redisClient.EnqueueJob(ctx, q.cfg.QueueName, priority, jobID)
+	if err != nil {
+		return nil, err
+	}
+	return j, nil
 }
